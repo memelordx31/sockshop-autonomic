@@ -1,0 +1,75 @@
+
+# Stand-up:
+#   docker compose up -d
+# Designed to run on a Linux VM where Minikube already runs the Sock Shop
+# cluster. The agents container talks to Minikube via the host's kubeconfig.
+
+services:
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: sockshop-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: sockshop-prometheus
+    profiles: ["compose-prom"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+
+  agents:
+    build: .
+    container_name: sockshop-agents
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      #prometheus:
+       # condition: service_started
+    environment:
+      OPENAI_API_KEY:    ${OPENAI_API_KEY}
+      OPENAI_MODEL:      ${OPENAI_MODEL:-gpt-5}
+      KUBE_NAMESPACE:    ${KUBE_NAMESPACE:-sock-shop}
+      RABBITMQ_HOST:     rabbitmq
+      RABBITMQ_PORT:     5672
+      RABBITMQ_USER:     ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      PROMETHEUS_URL:    http://prometheus:9090
+    volumes:
+      # Expose host kubeconfig so kubectl works against the VM's Minikube.
+      - ${HOME}/.kube:/root/.kube:ro
+      - ${HOME}/.minikube:${HOME}/.minikube:ro
+      - ./logs:/app/logs
+    command: ["python", "main.py", "spawn-agents"]
+    restart: unless-stopped
+
+  manager-cli:
+    build: .
+    container_name: sockshop-manager-cli
+    profiles: ["cli"]            # only started with `--profile cli`
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      OPENAI_API_KEY:    ${OPENAI_API_KEY}
+      OPENAI_MODEL:      ${OPENAI_MODEL:-gpt-5}
+      RABBITMQ_HOST:     rabbitmq
+      RABBITMQ_USER:     ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+    stdin_open: true
+    tty: true
+    command: ["python", "interface/user_prompt_interface.py"]
