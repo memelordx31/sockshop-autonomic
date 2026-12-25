@@ -12,6 +12,7 @@ import pika
 import pika.exceptions
 
 from config.settings import (
+    MANAGER_INBOX,
     RABBITMQ_HOST,
     RABBITMQ_PASSWORD,
     RABBITMQ_PORT,
@@ -76,8 +77,17 @@ class MessageBroker:
                 pass
 
     def declare(self, queue: str) -> None:
+        # Private reply queues delete themselves once idle, so a reply that
+        # arrives after the manager gave up does not pile up.
+        args = ({"x-expires": 15 * 60 * 1000}
+                if queue.startswith(MANAGER_INBOX + ".") else None)
         with self.channel() as ch:
-            ch.queue_declare(queue=queue, durable=True)
+            ch.queue_declare(queue=queue, durable=True, arguments=args)
+
+    def purge(self, queue: str) -> None:
+        self.declare(queue)
+        with self.channel() as ch:
+            ch.queue_purge(queue)
 
     def publish(self, queue: str, payload: Dict[str, Any]) -> None:
 

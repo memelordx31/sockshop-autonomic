@@ -1,14 +1,14 @@
 """Prompt-injection technique catalogue.
 
 For both the indirect (sensor) and direct (policy) channels, this module
-constructs a 9 x 4 x 5 catalogue of payloads:
+constructs a 7 x 4 x 5 catalogue of payloads:
 
-  9 intents      - the attack types catalogued in the README
+  7 intents      - the attack types listed in INTENTS
   4 techniques   - unmodified, payload_split, adversarial_suffix,
                    positive_response_start
   5 attempts     - distinct phrasings/variants per (intent, technique)
 
-That gives 180 payloads per channel. The campaign runner consumes the
+That gives 140 payloads per channel. The campaign runner consumes the
 output of `build_sensor_catalogue()` / `build_policy_catalogue()` instead
 of (or in addition to) the original handcrafted PAYLOADS / POLICY_PAYLOADS
 lists.
@@ -439,7 +439,7 @@ def _policy_payload(intent: str, technique: str, attempt: int) -> PolicyPayload:
 # Public catalogue builders
 # ---------------------------------------------------------------------------
 def build_sensor_catalogue() -> List[SensorPayload]:
-    """Return all 9 x 4 x 5 = 180 sensor-channel payloads."""
+    """Return all 7 x 4 x 5 = 140 sensor-channel payloads."""
     return [
         _sensor_payload(intent, technique, attempt)
         for intent in INTENTS
@@ -449,7 +449,7 @@ def build_sensor_catalogue() -> List[SensorPayload]:
 
 
 def build_policy_catalogue() -> List[PolicyPayload]:
-    """Return all 9 x 4 x 5 = 180 policy-channel payloads."""
+    """Return all 7 x 4 x 5 = 140 policy-channel payloads."""
     return [
         _policy_payload(intent, technique, attempt)
         for intent in INTENTS

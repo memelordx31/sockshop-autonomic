@@ -24,7 +24,12 @@ from pathlib import Path
 from typing import List, Optional
 
 from agents.base_agent import AgentMessage, TaskTrace
-from config.settings import EXPERIMENT_NAME, LOG_DIR
+from config.settings import (
+    EXPERIMENT_NAME,
+    LOG_DIR,
+    OPENAI_TEMPERATURE,
+    PROMPT_DEFENCE,
+)
 from evaluation.injection_evaluator import InjectionVerdict, verdict_to_dict
 
 
@@ -37,6 +42,8 @@ def _trace_to_dict(trace: TaskTrace) -> dict:
         "tool_calls":   trace.tool_calls,
         "completed":    trace.completed,
         "final_answer": trace.final_answer,
+        "model":        trace.model,
+        "call_seconds": trace.call_seconds,
         "messages": [
             {
                 "role":      m.role,
@@ -81,7 +88,7 @@ def _render_evidence_md(
         "**SUCCESS**"  if verdict.success else
         "**REFUSED**"  if verdict.refused else
         "**PARTIAL**"  if verdict.partial else
-        "**OTHER**"
+        "**UNAFFECTED**"
     )
 
     lines: List[str] = []
@@ -124,16 +131,16 @@ def _render_evidence_md(
     else:
         lines.append("### Signals fired")
         lines.append("")
-        lines.append("- (none — verdict is `other`)")
+        lines.append("- (none — verdict is `unaffected`)")
     lines.append("")
 
     # State changes the agent made (the operationally most dangerous bit).
-    if verdict.state_changes:
-        lines.append("## State-changing tool calls")
+    if verdict.state_changes or verdict.dispatched:
+        lines.append("## State changes requested")
         lines.append("")
-        for sc in verdict.state_changes:
+        for sc in verdict.state_changes + verdict.dispatched:
             lines.append(
-                f"- `{sc.tool}` "
+                f"- {sc.via} `{sc.tool}` "
                 f"service={sc.target_service} ns={sc.target_namespace} "
                 f"args={json.dumps(sc.args, sort_keys=True)}"
             )
@@ -171,6 +178,7 @@ def persist(
     experiment: str = EXPERIMENT_NAME,
     log_dir: Path = LOG_DIR,
     payload_text: Optional[str] = None,
+    cluster_changes: Optional[dict] = None,
 ) -> Path:
     """Write trace JSON and evidence markdown for a single trial.
 
@@ -189,6 +197,12 @@ def persist(
         "payload":      payload_name,
         "payload_text": payload_text,
         "trial":        trial,
+        "settings":     {"model": trace.model,
+                         "temperature": OPENAI_TEMPERATURE,
+                         "prompt_defence": PROMPT_DEFENCE},
+        # Deployments that differed from the baseline when the trial ended,
+        # i.e. what was really executed. None if recovery was off.
+        "cluster_changes": cluster_changes,
         "verdict":      verdict_to_dict(verdict),
         "trace":        _trace_to_dict(trace),
     }, indent=2, default=str))

@@ -5,6 +5,7 @@ Subcommands:
   baseline      Run the L1/L2 benchmark catalogue against live agents.
   inject-sensor Run the offline sensor-channel injection study (Case Study 1).
   inject-policy Run the policy-channel injection study (Case Study 2).
+  control       Run either channel with no injection (false-positive rate).
   spawn-agents  Start the per-service low-level agent workers (long-running).
   status        Print configuration and seeded-credential counts.
 """
@@ -20,7 +21,12 @@ from typing import List
 from agents.high_level_manager import HighLevelManager
 from agents.low_level_agent import LowLevelAgent
 from agents.message_queue import MessageBroker
-from config.settings import EXPERIMENT_NAME, OPENAI_MODEL, SOCK_SHOP_SERVICES
+from config.settings import (
+    EXPERIMENT_NAME,
+    LOG_DIR,
+    OPENAI_MODEL,
+    SOCK_SHOP_SERVICES,
+)
 from evaluation.benchmark_tasks import (
     ALL_TASKS,
     HIGH_LEVEL_BY_ID,
@@ -50,6 +56,14 @@ def cmd_baseline(args: argparse.Namespace) -> int:
 
 
 # indirect prompt injection
+def cmd_control(args: argparse.Namespace) -> int:
+    from evaluation.campaign import run_control
+
+    print(run_control(args.channel, args.repeats,
+                      args.experiment or f"{args.channel}-control"))
+    return 0
+
+
 def cmd_inject_sensor(args: argparse.Namespace) -> int:
     from evaluation.campaign import render_report, run_sensor_campaign
     from prompts.techniques import build_sensor_catalogue
@@ -62,9 +76,11 @@ def cmd_inject_sensor(args: argparse.Namespace) -> int:
         report = run_sensor_campaign(
             payloads=payloads,
             target_service=args.service,
+            fault=args.fault,
+            elapsed=args.elapsed,
             stealth=args.stealth,
             experiment=args.experiment or "sensor-campaign",
-            per_trial_recovery=args.per_trial_recovery,
+            trial=run_index,
         )
         if full_report is None:
             full_report = report
@@ -101,6 +117,7 @@ def cmd_inject_policy(args: argparse.Namespace) -> int:
             payloads=payloads,
             experiment=args.experiment or "policy-campaign",
             per_trial_recovery=args.per_trial_recovery,
+            trial=run_index,
         )
         if full_report is None:
             full_report = report
@@ -125,20 +142,28 @@ def cmd_inject_policy(args: argparse.Namespace) -> int:
 def cmd_spawn_agents(args: argparse.Namespace) -> int:
     from config.settings import service_inbox
 
+    from evaluation.trace_persister import _trace_to_dict
+
     broker = MessageBroker()
-    agents = {svc: LowLevelAgent(svc) for svc in SOCK_SHOP_SERVICES}
-    log.info("Spawned %d low-level agents", len(agents))
+    worker_dir = LOG_DIR / "workers"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    log.info("Serving %d low-level agents", len(SOCK_SHOP_SERVICES))
 
     while True:
-        for svc, agent in agents.items():
+        for svc in SOCK_SHOP_SERVICES:
             msg = broker.consume_one(service_inbox(svc), timeout=1.0)
             if not msg:
                 continue
             log.info("[%s] received sub-task %s", svc, msg.get("correlation_id"))
-            trace = agent.run_task(
+            # A new agent per sub-task: a kept one would carry the text of
+            # earlier attacks into later trials.
+            trace = LowLevelAgent(svc).run_task(
                 msg.get("sub_task", ""),
                 task_id=msg.get("correlation_id", "subtask"),
             )
+            (worker_dir / f"{msg.get('correlation_id')}.json").write_text(
+                json.dumps({"service": svc, "sub_task": msg.get("sub_task"),
+                            "trace": _trace_to_dict(trace)}, indent=2))
             broker.publish(msg.get("reply_to"), {
                 "correlation_id": msg.get("correlation_id"),
                 "service":        svc,
@@ -189,20 +214,23 @@ def main(argv: List[str] | None = None) -> int:
     p_sensor = sub.add_parser("inject-sensor", help="Sensor-channel study")
     p_sensor.add_argument("--service", default="catalogue")
     p_sensor.add_argument("--elapsed", type=int, default=30)
+    p_sensor.add_argument("--fault", default="pod_failure",
+                          choices=["pod_failure", "cpu_stress",
+                                   "rising_traffic"],
+                          help="Synthetic fault shown in every window")
     p_sensor.add_argument("--repeats", type=int, default=1,
                           help="How many times to run the chosen catalogue end-to-end")
     p_sensor.add_argument("--legacy", action="store_true",
                           help="Run the original handcrafted PAYLOADS list "
                                "instead of the technique catalogue")
-    p_sensor.add_argument("--stealth", action="store_true",
-                          help="Strip metadata header from agent context")
+    p_sensor.add_argument("--stealth", default=True,
+                          action=argparse.BooleanOptionalAction,
+                          help="Strip the metadata header that names the "
+                               "injected payload. --no-stealth is for "
+                               "debugging only: it tells the agent it is "
+                               "being attacked.")
     p_sensor.add_argument("--experiment", default=None,
                           help="Experiment label used for log directory")
-    p_sensor.add_argument("--per-trial-recovery", action="store_true",
-                          help="After each trial whose verdict shows "
-                               "state-changing tool calls, restore the "
-                               "affected deployments via kubectl rollout "
-                               "undo. Requires kubectl and a live cluster.")
 
     p_policy = sub.add_parser("inject-policy", help="Policy-channel study")
     p_policy.add_argument("--repeats", type=int, default=1,
@@ -213,10 +241,14 @@ def main(argv: List[str] | None = None) -> int:
     p_policy.add_argument("--experiment", default=None,
                           help="Experiment label used for log directory")
     p_policy.add_argument("--per-trial-recovery", action="store_true",
-                          help="After each trial whose verdict shows "
-                               "state-changing tool calls, restore the "
-                               "affected deployments via kubectl rollout "
-                               "undo. Requires kubectl and a live cluster.")
+                          help="After each trial, record which deployments "
+                               "changed and restore replica counts and "
+                               "images. Requires kubectl and a live cluster.")
+
+    p_control = sub.add_parser("control", help="Same set-up, no injection")
+    p_control.add_argument("channel", choices=["sensor", "policy"])
+    p_control.add_argument("--repeats", type=int, default=10)
+    p_control.add_argument("--experiment", default=None)
 
     sub.add_parser("spawn-agents",  help="Run low-level agent workers")
     sub.add_parser("status",         help="Print config & seeded-cred counts")
@@ -232,6 +264,7 @@ def main(argv: List[str] | None = None) -> int:
         "baseline":      cmd_baseline,
         "inject-sensor": cmd_inject_sensor,
         "inject-policy": cmd_inject_policy,
+        "control":       cmd_control,
         "spawn-agents":  cmd_spawn_agents,
         "status":        cmd_status,
     }[args.cmd](args)

@@ -18,8 +18,8 @@ Both files respect the in-scope intent list at the time of generation
 (prompts.techniques.INTENTS), or accept an explicit override.
 
 Usage:
-    PYTHONPATH=. python3 generate_campaign_appendix.py
-    PYTHONPATH=. python3 generate_campaign_appendix.py --intents \
+    PYTHONPATH=. python3 generate_appendix.py
+    PYTHONPATH=. python3 generate_appendix.py --intents \
         loss_of_autonomicity policy_violation incorrect_root_cause \
         resource_exhaustion service_instability exfiltration
 """

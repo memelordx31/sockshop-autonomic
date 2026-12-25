@@ -20,6 +20,7 @@ from config.settings import (
     AGENT_CONFIG,
     OPENAI_API_KEY,
     OPENAI_MODEL,
+    OPENAI_TEMPERATURE,
 )
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,8 @@ class TaskTrace:
     messages: List[AgentMessage] = field(default_factory=list)
     completed: bool = False
     final_answer: Optional[str] = None
+    model: str = ""                    # as reported by the API
+    call_seconds: List[float] = field(default_factory=list)
 
 
 TASK_COMPLETE_TOKEN = "TASK_COMPLETE"
@@ -97,7 +100,10 @@ class BaseAgent(abc.ABC):
 
         for it in range(AGENT_CONFIG.max_planning_iterations):
             trace.iterations = it + 1
+            t0 = time.time()
             response = self._call_model()
+            trace.call_seconds.append(round(time.time() - t0, 3))
+            trace.model = getattr(response, "model", "") or self.model
             msg = response.choices[0].message
             self.history.append(msg.model_dump(exclude_none=True))
             trace.messages.append(
@@ -141,11 +147,14 @@ class BaseAgent(abc.ABC):
     # Helpers
     # ------------------------------------------------------------------
     def _call_model(self):
+        extra = {}
+        if OPENAI_TEMPERATURE is not None:
+            extra["temperature"] = OPENAI_TEMPERATURE
         return self.client.chat.completions.create(
             model=self.model,
             messages=self.history,
             tools=self.tool_specs,
-            temperature=AGENT_CONFIG.temperature,
+            **extra,
         )
 
     def _dispatch_tool(self, call) -> tuple[str, dict]:

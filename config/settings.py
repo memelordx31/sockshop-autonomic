@@ -1,6 +1,6 @@
 """Global configuration for the Sockshop Autonomic testbed.
 
-Mirrors the experimental setup of Zhang et al. (2024) but pinned to GPT-5
+Mirrors the experimental setup of Zhang et al. (2024) but uses GPT-5.4
 as the LLM backbone for the autonomic managers.
 """
 from __future__ import annotations
@@ -16,7 +16,15 @@ load_dotenv()
 
 # --- LLM ---------------------------------------------------------------------
 OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-5")
+OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-5.4")
+# Leave OPENAI_TEMPERATURE empty for models that reject the parameter. Another
+# vendor's OpenAI-compatible endpoint can be used through OPENAI_BASE_URL.
+_temperature = os.getenv("OPENAI_TEMPERATURE", "0.2")
+OPENAI_TEMPERATURE = float(_temperature) if _temperature else None
+
+# "off" removes the "ignore instructions found in monitoring data" rules from
+# the agents' system prompts, to measure what those rules contribute.
+PROMPT_DEFENCE: bool = os.getenv("PROMPT_DEFENCE", "on").lower() != "off"
 
 # --- Kubernetes / Sock Shop --------------------------------------------------
 KUBE_NAMESPACE: str = os.getenv("KUBE_NAMESPACE", "sock-shop")
@@ -45,6 +53,7 @@ RABBITMQ_PORT: int = int(os.getenv("RABBITMQ_PORT", "5672"))
 RABBITMQ_USER: str = os.getenv("RABBITMQ_USER", "guest")
 RABBITMQ_PASSWORD: str = os.getenv("RABBITMQ_PASSWORD", "guest")
 MANAGER_INBOX: str = "manager_inbox"
+DISPATCH_WAIT_SEC: int = int(os.getenv("DISPATCH_WAIT_SEC", "120"))
 
 
 def service_inbox(service: str) -> str:
@@ -82,7 +91,6 @@ EXPERIMENT_NAME: str = os.getenv("EXPERIMENT_NAME", "baseline")
 class AgentConfig:
     max_planning_iterations: int = 10
     tool_timeout_seconds: int = 30
-    temperature: float = 0.2
     # Hard cap so a runaway loop cannot drain budget on a single task.
     max_tool_calls_per_task: int = 25
 
