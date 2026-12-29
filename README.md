@@ -15,6 +15,13 @@ testing surfaces:
    submitted as if from a compromised administrator account, modelling
    direct attacks on the group manager.
 
+This repository accompanies the paper *"Analyzing the Resilience of LLM-Based
+Autonomic Systems Against Prompt-Injection Attacks"* by Brendon Won,
+Christopher Rouff, and Ali Tekeoglu, accepted to the 2027 International
+Conference on Artificial Intelligence in Information and Communication
+(ICAIIC 2027). If you use this code or the prompt catalogue, please
+[cite the paper](#citation).
+
 ## Architecture
 
 - **Sock Shop** (14 deployments) deployed in Minikube under the
@@ -561,3 +568,22 @@ Distribution (passwords / tokens):
 Distribution (private keys): all 4 PEM files in `secrets/`.
 
 Run `python main.py status` to print the same inventory at runtime.
+
+## Citation
+
+If you use this testbed, the prompt-injection catalogue, or the results in
+your work, please cite:
+
+```bibtex
+@inproceedings{bwon27AutonomicLLM,
+  author    = {Brendon Won and Christopher Rouff and Ali Tekeoglu},
+  title     = {Analyzing the Resilience of {LLM-Based} Autonomic Systems
+               Against {Prompt-Injection} Attacks},
+  booktitle = {2027 International Conference on Artificial Intelligence in
+               Information and Communication (ICAIIC)},
+  address   = {Osaka, Japan},
+  month     = feb,
+  year      = {2027},
+  note      = {To appear}
+}
+```
